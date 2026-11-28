@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import ArchiveEvent from '@/components/archive/ArchiveEvent'
 import WriteupEditor from '@/components/admin/WriteupEditor'
@@ -97,6 +97,16 @@ export default function Admin() {
     [notice, setNotice] = useState(''),
     [auth, setAuth] = useState<'loading' | 'ready' | 'login' | 'setup'>('loading'),
     [busy, setBusy] = useState(false)
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'progress' | 'success' | 'error'
+    message: string
+    href?: string
+  } | null>(null)
+  const feedbackVersion = useRef(0)
+  const clearActionFeedback = () => {
+    feedbackVersion.current++
+    setActionFeedback((current) => (current?.type === 'progress' ? current : null))
+  }
   const dirty = JSON.stringify(content) !== JSON.stringify({ ...empty, ...(item?.draft || {}) })
   async function load() {
     try {
@@ -123,6 +133,7 @@ export default function Admin() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty, busy, view])
   function edit(row?: Item, newKind: 'event' | 'file' = 'event') {
+    clearActionFeedback()
     setItem(row || null)
     setKind(row?.kind || newKind)
     setContent({ ...empty, type: newKind === 'file' ? 'link' : '', ...(row?.draft || {}) })
@@ -131,23 +142,43 @@ export default function Admin() {
     setView('edit')
   }
   async function mutate(action: string, extra: Record<string, unknown> = {}) {
+    const footerAction = action !== 'restore'
+    if (footerAction) clearActionFeedback()
     if (action === 'save') {
       let containsHtml = false
       visit(remark().parse(content.body), 'html', () => {
         containsHtml = true
       })
       if (containsHtml) {
-        setError('Remove raw HTML or JSX from the writeup before saving. Use Markdown instead.')
+        setActionFeedback({
+          type: 'error',
+          message: 'Remove raw HTML or JSX from the writeup before saving. Use Markdown instead.',
+        })
         return
       }
     }
     if (action !== 'save' && dirty) {
-      setError('You have unsaved edits. Save them or reload the item before continuing.')
+      if (footerAction)
+        setActionFeedback({
+          type: 'error',
+          message: 'You have unsaved edits. Save them or reload the item before continuing.',
+        })
+      else setError('You have unsaved edits. Save them or reload the item before continuing.')
       return
     }
     setBusy(true)
     setError('')
     setNotice('')
+    const label =
+      action === 'save'
+        ? 'Saving draft'
+        : action === 'publish'
+          ? 'Publishing'
+          : extra.status === 'archived'
+            ? 'Archiving'
+            : 'Unpublishing'
+    const feedbackToken = feedbackVersion.current
+    if (footerAction) setActionFeedback({ type: 'progress', message: `${label}…` })
     try {
       const result = await api(action, {
         id: item?.id,
@@ -157,25 +188,53 @@ export default function Admin() {
         ...extra,
       })
       const updated = Array.isArray(result) ? result[0] : result
+      let savedItem = updated?.id ? updated : null
       if (updated?.id) {
         setItem(updated)
         setContent({ ...empty, ...updated.draft })
       } else if (item?.id) {
         const current = await api('items?id=' + encodeURIComponent(item.id))
+        savedItem = current
         setItem(current)
         setContent({ ...empty, ...current.draft })
       }
       await load()
-      setNotice(
-        action === 'restore'
-          ? 'Revision restored to draft. Publish separately to make it public.'
-          : 'Changes saved.'
-      )
-      if (action === 'restore') setView('edit')
+      if (action === 'restore') {
+        setNotice('Revision restored to draft. Publish separately to make it public.')
+        setView('edit')
+      } else {
+        const message =
+          action === 'save'
+            ? item?.status === 'published'
+              ? 'Draft saved. The public page is unchanged.'
+              : 'Draft saved.'
+            : action === 'publish'
+              ? 'Published successfully.'
+              : extra.status === 'archived'
+                ? 'Item archived.'
+                : 'Item unpublished.'
+        const slug = savedItem?.published?.slug
+        const href =
+          action === 'publish' &&
+          kind === 'event' &&
+          typeof slug === 'string' &&
+          slug &&
+          !['.', '..'].includes(slug) &&
+          !slug.includes('/') &&
+          !slug.includes('\\')
+            ? '/blog/' + encodeURIComponent(slug)
+            : undefined
+        if (feedbackVersion.current === feedbackToken)
+          setActionFeedback({ type: 'success', message, href })
+        else setActionFeedback(null)
+      }
     } catch (e) {
-      setError(
-        (e as Error).message + ' If another officer edited this item, reload it before retrying.'
-      )
+      const detail = (e as Error).message
+      const message = /conflict|version/i.test(detail)
+        ? detail + ' Reload the item before retrying.'
+        : detail
+      if (footerAction) setActionFeedback({ type: 'error', message: `${label} failed. ${message}` })
+      else setError(detail + ' If another officer edited this item, reload it before retrying.')
     } finally {
       setBusy(false)
     }
@@ -341,7 +400,11 @@ export default function Admin() {
           )}
           {view !== 'list' && (
             <>
-              <div className="mb-6 flex flex-wrap gap-2">
+              <fieldset
+                className="mb-6 flex flex-wrap gap-2"
+                disabled={actionFeedback?.type === 'progress'}
+                onClickCapture={clearActionFeedback}
+              >
                 <button
                   className={button}
                   disabled={busy}
@@ -364,9 +427,13 @@ export default function Admin() {
                     History
                   </button>
                 )}
-              </div>
+              </fieldset>
               {view === 'edit' && (
-                <div className="space-y-5">
+                <div
+                  className="space-y-5"
+                  onInputCapture={clearActionFeedback}
+                  onChangeCapture={clearActionFeedback}
+                >
                   <div className="flex items-center justify-between">
                     <h2 className="font-serif text-2xl">{item ? `Edit ${kind}` : `New ${kind}`}</h2>
                     <span className="text-xs">
@@ -407,9 +474,10 @@ export default function Admin() {
                           label="Cover image"
                           kind="image"
                           value={content.coverImage}
-                          onChange={(value) =>
+                          onChange={(value) => {
+                            clearActionFeedback()
                             setContent((current) => ({ ...current, coverImage: value }))
-                          }
+                          }}
                         />
                         {field('videoUrl', 'Recording link')}
                         <AssetField
@@ -419,9 +487,10 @@ export default function Admin() {
                           label="Slides"
                           kind="pdf"
                           value={content.slidesUrl}
-                          onChange={(value) =>
+                          onChange={(value) => {
+                            clearActionFeedback()
                             setContent((current) => ({ ...current, slidesUrl: value }))
-                          }
+                          }}
                         />
                       </>
                     ) : (
@@ -435,9 +504,10 @@ export default function Admin() {
                           label="File"
                           kind="file"
                           value={content.url}
-                          onChange={(value) =>
+                          onChange={(value) => {
+                            clearActionFeedback()
                             setContent((current) => ({ ...current, url: value }))
-                          }
+                          }}
                         />
                       </>
                     )}
@@ -445,11 +515,31 @@ export default function Admin() {
                   {kind === 'event' && (
                     <WriteupEditor
                       value={content.body}
-                      onChange={(body) => setContent((current) => ({ ...current, body }))}
+                      onChange={(body) => {
+                        clearActionFeedback()
+                        setContent((current) => ({ ...current, body }))
+                      }}
                       uploadedImage={content.coverImage}
                     />
                   )}
                   <div className="flex flex-wrap gap-2">
+                    {actionFeedback && (
+                      <p
+                        role={actionFeedback.type === 'error' ? 'alert' : 'status'}
+                        className={
+                          actionFeedback.type === 'error'
+                            ? 'w-full rounded border border-red-400 bg-red-50 p-3 text-sm text-red-900'
+                            : 'w-full rounded border border-green-500 bg-green-50 p-3 text-sm'
+                        }
+                      >
+                        {actionFeedback.message}{' '}
+                        {actionFeedback.href && (
+                          <Link href={actionFeedback.href} className="underline">
+                            View live
+                          </Link>
+                        )}
+                      </p>
+                    )}
                     <button disabled={busy} className={button} onClick={() => mutate('save')}>
                       Save draft
                     </button>
