@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import ArchiveEvent from '@/components/archive/ArchiveEvent'
 import WriteupEditor from '@/components/admin/WriteupEditor'
+import AssetField from '@/components/admin/AssetField'
 import FileCard from '@/components/FileCard'
 import { safeArchiveUrl } from '@/components/archive/ArchiveBody'
 import type { FileType } from '@/data/projectsData'
@@ -113,14 +114,14 @@ export default function Admin() {
     if (e) setError(e)
   }, [])
   useEffect(() => {
-    if (!dirty || view === 'list') return
+    if ((!dirty && !busy) || view === 'list') return
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty, view])
+  }, [dirty, busy, view])
   function edit(row?: Item, newKind: 'event' | 'file' = 'event') {
     setItem(row || null)
     setKind(row?.kind || newKind)
@@ -188,28 +189,6 @@ export default function Admin() {
       setError((e as Error).message)
     }
   }
-  async function upload(file?: File) {
-    if (!file) return
-    setBusy(true)
-    try {
-      const data = new FormData()
-      data.set('file', file)
-      const response = await fetch('/api/admin/upload', { method: 'POST', body: data })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.error)
-      const url = '/api/archive/asset?path=' + encodeURIComponent(result.path)
-      setContent((current) =>
-        file.type.startsWith('image/') ? { ...current, coverImage: url } : { ...current, url }
-      )
-      setNotice(
-        `Upload attached to ${file.type.startsWith('image/') ? 'cover image' : 'file URL'}. It becomes public only while referenced by published content.`
-      )
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
   const field = (key: keyof Content, label: string, multiline = false) => (
     <label className="block text-sm font-bold">
       {label}
@@ -257,7 +236,9 @@ export default function Admin() {
         </div>
         {auth === 'ready' && (
           <form method="post" action="/auth/logout">
-            <button className={button}>Sign out</button>
+            <button disabled={busy} className={button}>
+              Sign out
+            </button>
           </form>
         )}
       </div>
@@ -363,6 +344,7 @@ export default function Admin() {
               <div className="mb-6 flex flex-wrap gap-2">
                 <button
                   className={button}
+                  disabled={busy}
                   onClick={() => {
                     if (dirty && !confirm('Discard unsaved edits?')) return
                     setView('list')
@@ -371,14 +353,14 @@ export default function Admin() {
                 >
                   ← Dashboard
                 </button>
-                <button className={button} onClick={() => setView('edit')}>
+                <button disabled={busy} className={button} onClick={() => setView('edit')}>
                   Edit
                 </button>
-                <button className={button} onClick={() => setView('preview')}>
+                <button disabled={busy} className={button} onClick={() => setView('preview')}>
                   Preview
                 </button>
                 {item && (
-                  <button className={button} onClick={openHistory}>
+                  <button disabled={busy} className={button} onClick={openHistory}>
                     History
                   </button>
                 )}
@@ -394,8 +376,8 @@ export default function Admin() {
                   <div className="grid gap-4 md:grid-cols-2">
                     {field('title', 'Title')}
                     {field('slug', 'Slug')}
-                    {field('date', 'Date (YYYY-MM-DD)')}
-                    {field('quarter', 'Quarter')}
+                    {kind === 'event' && field('date', 'Date (YYYY-MM-DD)')}
+                    {kind === 'event' && field('quarter', 'Quarter')}
                     <label className="block text-sm font-bold">
                       Tags (comma separated)
                       <input
@@ -415,30 +397,58 @@ export default function Admin() {
                         }
                       />
                     </label>
-                    {field('summary', 'Summary')}
-                    {field('coverImage', 'Cover image URL')}
-                    {field('videoUrl', 'Video URL')}
-                    {field('slidesUrl', 'Slides URL')}
-                    {field('type', 'File type')}
-                    {field('url', 'File URL')}
-                    {field('description', 'Description', true)}
+                    {kind === 'event' ? (
+                      <>
+                        {field('summary', 'Summary')}
+                        <AssetField
+                          disabled={busy}
+                          onPendingChange={setBusy}
+                          key={`cover-${item?.id || 'new'}`}
+                          label="Cover image"
+                          kind="image"
+                          value={content.coverImage}
+                          onChange={(value) =>
+                            setContent((current) => ({ ...current, coverImage: value }))
+                          }
+                        />
+                        {field('videoUrl', 'Recording link')}
+                        <AssetField
+                          disabled={busy}
+                          onPendingChange={setBusy}
+                          key={`slides-${item?.id || 'new'}`}
+                          label="Slides"
+                          kind="pdf"
+                          value={content.slidesUrl}
+                          onChange={(value) =>
+                            setContent((current) => ({ ...current, slidesUrl: value }))
+                          }
+                        />
+                      </>
+                    ) : (
+                      <>
+                        {field('type', 'File type')}
+                        {field('description', 'Description', true)}
+                        <AssetField
+                          disabled={busy}
+                          onPendingChange={setBusy}
+                          key={`file-${item?.id || 'new'}`}
+                          label="File"
+                          kind="file"
+                          value={content.url}
+                          onChange={(value) =>
+                            setContent((current) => ({ ...current, url: value }))
+                          }
+                        />
+                      </>
+                    )}
                   </div>
-                  <WriteupEditor
-                    value={content.body}
-                    onChange={(body) => setContent((current) => ({ ...current, body }))}
-                    uploadedImage={content.coverImage}
-                  />
-                  <div>
-                    <label className="text-sm font-bold">
-                      Upload (JPEG, PNG, WebP, GIF, PDF; max 10 MiB)
-                      <input
-                        className="mt-2 block text-sm"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
-                        onChange={(e) => upload(e.target.files?.[0])}
-                      />
-                    </label>
-                  </div>
+                  {kind === 'event' && (
+                    <WriteupEditor
+                      value={content.body}
+                      onChange={(body) => setContent((current) => ({ ...current, body }))}
+                      uploadedImage={content.coverImage}
+                    />
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <button disabled={busy} className={button} onClick={() => mutate('save')}>
                       Save draft
