@@ -64,6 +64,8 @@ const inputClass =
   'w-full rounded border border-[#c8b9a5] bg-white px-3 py-2 text-sm text-[#38291f] focus:outline-2 focus:outline-[#79533b]'
 const button =
   'rounded border border-[#765541] px-4 py-2 text-sm font-bold text-[#573b2b] hover:bg-[#eadbca] disabled:opacity-50'
+const viewButton =
+  button + ' aria-pressed:bg-[#dfc8b1] aria-pressed:font-extrabold aria-pressed:text-[#38291f]'
 const titleSlug = (title: string) =>
   title
     .normalize('NFKD')
@@ -440,14 +442,29 @@ export default function Admin() {
                 >
                   ← Dashboard
                 </button>
-                <button disabled={busy} className={button} onClick={() => setView('edit')}>
+                <button
+                  disabled={busy}
+                  className={viewButton}
+                  aria-pressed={view === 'edit'}
+                  onClick={() => setView('edit')}
+                >
                   Edit
                 </button>
-                <button disabled={busy} className={button} onClick={() => setView('preview')}>
+                <button
+                  disabled={busy}
+                  className={viewButton}
+                  aria-pressed={view === 'preview'}
+                  onClick={() => setView('preview')}
+                >
                   Preview
                 </button>
                 {item && (
-                  <button disabled={busy} className={button} onClick={openHistory}>
+                  <button
+                    disabled={busy}
+                    className={viewButton}
+                    aria-pressed={view === 'history'}
+                    onClick={openHistory}
+                  >
                     History
                   </button>
                 )}
