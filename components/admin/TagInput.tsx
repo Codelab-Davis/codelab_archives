@@ -1,5 +1,4 @@
 'use client'
-import { useState } from 'react'
 
 const inputClass =
   'w-full rounded border border-[#c8b9a5] bg-white px-3 py-2 text-sm text-[#38291f] focus:outline-2 focus:outline-[#79533b]'
@@ -34,12 +33,10 @@ export default function TagInput({
   onTagsChange,
   onInputChange,
 }: Props) {
-  const [feedback, setFeedback] = useState('')
   function add(value: string) {
     const next = addTags(tags, value)
     onTagsChange(next)
     onInputChange('')
-    setFeedback(next.length > tags.length ? 'Tag added.' : value.trim() ? 'Tag already added.' : '')
   }
   return (
     <div className="min-w-0 space-y-2">
@@ -60,7 +57,6 @@ export default function TagInput({
               aria-label={`Remove tag ${tag}`}
               onClick={() => {
                 onTagsChange(tags.filter((_, i) => i !== index))
-                setFeedback('')
               }}
             >
               ×
@@ -76,7 +72,6 @@ export default function TagInput({
         placeholder="Add a tag and press Enter"
         onChange={(event) => {
           onInputChange(event.target.value)
-          setFeedback('')
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -95,9 +90,6 @@ export default function TagInput({
       />
       <p id="archive-tags-help" className="text-xs">
         Press Enter to add a tag, or paste a comma-separated list.
-      </p>
-      <p role="status" className="text-xs">
-        {feedback}
       </p>
     </div>
   )
