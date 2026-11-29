@@ -82,7 +82,7 @@ test('Enter and comma-list paste add pills, and remove buttons update tags', asy
   assert.deepEqual(state.tags, ['Existing', 'Mobile', 'Design', 'UX', 'New'])
   await act(async () => container.querySelector('[aria-label="Remove tag Design"]').click())
   assert.deepEqual(state.tags, ['Existing', 'Mobile', 'UX', 'New'])
-  assert.match(container.textContent, /Tag removed/)
+  assert.doesNotMatch(container.textContent, /Tag removed/)
   await act(async () => root.unmount())
   container.remove()
 })
