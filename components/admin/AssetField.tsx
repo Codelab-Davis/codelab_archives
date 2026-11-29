@@ -92,7 +92,11 @@ export default function AssetField({
       <legend className="px-1 text-sm font-bold">{label}</legend>
       <div className="flex flex-wrap gap-2">
         <label
-          className={button + (disabled ? ' cursor-not-allowed opacity-50' : ' cursor-pointer')}
+          className={
+            button +
+            ' focus-within:outline-2 focus-within:outline-[#79533b]' +
+            (disabled || busy ? ' cursor-not-allowed opacity-50' : ' cursor-pointer')
+          }
         >
           {filename
             ? 'Replace'
@@ -134,6 +138,7 @@ export default function AssetField({
             {label} link
             <input
               className={inputClass + ' mt-1'}
+              disabled={disabled || busy}
               value={filename ? '' : value}
               onChange={(event) => onChange(event.target.value)}
               placeholder="https://"

@@ -473,7 +473,10 @@ export default function Admin() {
                       tags={content.tags}
                       input={tagInput}
                       disabled={busy}
-                      onTagsChange={(tags) => setContent((current) => ({ ...current, tags }))}
+                      onTagsChange={(tags) => {
+                        clearActionFeedback()
+                        setContent((current) => ({ ...current, tags }))
+                      }}
                       onInputChange={setTagInput}
                     />
                     {kind === 'event' ? (
