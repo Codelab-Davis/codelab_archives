@@ -1,3 +1,4 @@
+/* global globalThis */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
@@ -45,7 +46,11 @@ test('image popup inserts links and uploads, and keeps upload failures visible',
   function Form() {
     const [body, setBody] = useState('Hello world')
     value = body
-    return React.createElement(WriteupEditor, { value: body, onChange: setBody, uploadedImage: '/api/archive/asset?path=example' })
+    return React.createElement(WriteupEditor, {
+      value: body,
+      onChange: setBody,
+      uploadedImage: '/api/archive/asset?path=example',
+    })
   }
   const container = document.createElement('div')
   document.body.appendChild(container)
