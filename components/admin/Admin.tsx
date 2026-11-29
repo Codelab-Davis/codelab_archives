@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import ArchiveEvent from '@/components/archive/ArchiveEvent'
 import WriteupEditor from '@/components/admin/WriteupEditor'
+import ConfirmationDialog from '@/components/admin/ConfirmationDialog'
 import AssetField from '@/components/admin/AssetField'
 import FileCard from '@/components/FileCard'
 import { safeArchiveUrl } from '@/components/archive/ArchiveBody'
@@ -107,6 +108,12 @@ export default function Admin() {
     feedbackVersion.current++
     setActionFeedback((current) => (current?.type === 'progress' ? current : null))
   }
+  const [confirmation, setConfirmation] = useState<{
+    title: string
+    description: string
+    confirmLabel: string
+    run: () => void
+  } | null>(null)
   const dirty = JSON.stringify(content) !== JSON.stringify({ ...empty, ...(item?.draft || {}) })
   async function load() {
     try {
@@ -409,9 +416,19 @@ export default function Admin() {
                   className={button}
                   disabled={busy}
                   onClick={() => {
-                    if (dirty && !confirm('Discard unsaved edits?')) return
-                    setView('list')
-                    load()
+                    const leave = () => {
+                      setView('list')
+                      load()
+                    }
+                    if (dirty)
+                      setConfirmation({
+                        title: 'Discard unsaved edits?',
+                        description:
+                          'Your unsaved changes will be lost. Saved drafts and published content will remain.',
+                        confirmLabel: 'Discard edits',
+                        run: leave,
+                      })
+                    else leave()
                   }}
                 >
                   ← Dashboard
@@ -549,8 +566,13 @@ export default function Admin() {
                           disabled={busy}
                           className={button}
                           onClick={() => {
-                            if (confirm('Publish the saved draft? Unsaved edits are not included.'))
-                              mutate('publish')
+                            setConfirmation({
+                              title: 'Publish saved draft?',
+                              description:
+                                'The saved draft will become public. Unsaved edits are not included.',
+                              confirmLabel: 'Publish saved draft',
+                              run: () => mutate('publish'),
+                            })
                           }}
                         >
                           Publish saved draft
@@ -559,8 +581,13 @@ export default function Admin() {
                           disabled={busy}
                           className={button}
                           onClick={() => {
-                            if (confirm('Unpublish this item?'))
-                              mutate('status', { status: 'draft' })
+                            setConfirmation({
+                              title: 'Unpublish this item?',
+                              description:
+                                'The item will no longer be public. Its draft and revision history will remain.',
+                              confirmLabel: 'Unpublish',
+                              run: () => mutate('status', { status: 'draft' }),
+                            })
                           }}
                         >
                           Unpublish
@@ -569,8 +596,13 @@ export default function Admin() {
                           disabled={busy}
                           className={button}
                           onClick={() => {
-                            if (confirm('Archive this item?'))
-                              mutate('status', { status: 'archived' })
+                            setConfirmation({
+                              title: 'Archive this item?',
+                              description:
+                                'The item will no longer be public. Its draft and revision history will remain available to officers.',
+                              confirmLabel: 'Archive',
+                              run: () => mutate('status', { status: 'archived' }),
+                            })
                           }}
                         >
                           Archive
@@ -639,8 +671,13 @@ export default function Admin() {
                         disabled={busy}
                         className={button}
                         onClick={() => {
-                          if (confirm(`Restore revision ${r.version} to draft?`))
-                            mutate('restore', { revisionId: r.id })
+                          setConfirmation({
+                            title: `Restore revision ${r.version} to draft?`,
+                            description:
+                              'This replaces the current saved draft with this revision. The public version remains unchanged until you publish.',
+                            confirmLabel: 'Restore to draft',
+                            run: () => mutate('restore', { revisionId: r.id }),
+                          })
                         }}
                       >
                         Restore to draft
@@ -652,6 +689,19 @@ export default function Admin() {
             </>
           )}
         </>
+      )}
+      {confirmation && (
+        <ConfirmationDialog
+          title={confirmation.title}
+          description={confirmation.description}
+          confirmLabel={confirmation.confirmLabel}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={() => {
+            const run = confirmation.run
+            setConfirmation(null)
+            run()
+          }}
+        />
       )}
     </div>
   )
