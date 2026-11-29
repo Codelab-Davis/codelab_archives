@@ -8,6 +8,7 @@ import { Markdown } from '@tiptap/markdown'
 import { remark } from 'remark'
 import remarkGfm from 'remark-gfm'
 import { safeArchiveUrl } from '@/components/archive/ArchiveBody'
+import AssetField from '@/components/admin/AssetField'
 
 // Render private uploaded images through the authenticated endpoint, but keep their
 // canonical public URL in the document and therefore in serialized Markdown.
@@ -39,16 +40,31 @@ export default function WriteupEditor({
   value,
   onChange,
   uploadedImage,
+  disabled = false,
+  onPendingChange,
 }: {
   value: string
   onChange: (value: string) => void
   uploadedImage?: string
+  disabled?: boolean
+  onPendingChange?: (pending: boolean) => void
 }) {
   const [mode, setMode] = useState<'visual' | 'source'>('visual')
   const [warning, setWarning] = useState('')
   const latest = useRef(value)
   const change = useRef(onChange)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const imageTrigger = useRef<HTMLButtonElement | null>(null)
+  const selection = useRef<{ from: number; to: number } | null>(null)
+  const [imageOpen, setImageOpen] = useState(false)
+  const [imageUrl, setImageUrl] = useState('')
+  const [imageAlt, setImageAlt] = useState('')
+  const [imageError, setImageError] = useState('')
+  const [uploading, setUploading] = useState(false)
   change.current = onChange
+  useEffect(() => {
+    if (imageOpen && dialog.current && !dialog.current.open) dialog.current.showModal()
+  }, [imageOpen])
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -121,17 +137,34 @@ export default function WriteupEditor({
     editor.chain().focus().extendMarkRange('link').setLink({ href: url.trim() }).run()
     setWarning('')
   }
-  function image(initial = '') {
+  function openImage(trigger: HTMLButtonElement, initial = '') {
     if (!editor) return
-    const url = prompt('Image URL (you can paste a canonical uploaded asset URL)', initial)
-    if (url === null) return
-    if (!safeArchiveUrl(url)) {
-      setWarning('Use an https, http, or root-relative image URL.')
+    imageTrigger.current = trigger
+    selection.current = { from: editor.state.selection.from, to: editor.state.selection.to }
+    setImageUrl(initial)
+    setImageAlt('')
+    setImageError('')
+    setImageOpen(true)
+  }
+  function closeImage() {
+    if (uploading) return
+    dialog.current?.close()
+    setImageOpen(false)
+    imageTrigger.current?.focus()
+  }
+  function insertImage() {
+    if (!editor) return
+    const url = imageUrl.trim()
+    if (!safeArchiveUrl(url) || !/^(https?:\/\/|\/(?!\/))/i.test(url)) {
+      setImageError('Enter a valid http, https, or root-relative image link.')
       return
     }
-    const alt = prompt('Image description (alt text)', '')
-    if (alt === null) return
-    editor.chain().focus().setImage({ src: url.trim(), alt }).run()
+    const saved = selection.current
+    dialog.current?.close()
+    const chain = editor.chain().focus()
+    if (saved) chain.setTextSelection(saved)
+    chain.setImage({ src: url, alt: imageAlt }).run()
+    setImageOpen(false)
     setWarning('')
   }
   return (
@@ -222,15 +255,76 @@ export default function WriteupEditor({
             >
               Code block
             </button>
-            <button type="button" className={button} onClick={() => image()}>
+            <button
+              type="button"
+              className={button}
+              disabled={disabled}
+              onClick={(event) => openImage(event.currentTarget)}
+            >
               Image
             </button>
             {uploadedImage && (
-              <button type="button" className={button} onClick={() => image(uploadedImage)}>
+              <button
+                type="button"
+                className={button}
+                disabled={disabled}
+                onClick={(event) => openImage(event.currentTarget, uploadedImage)}
+              >
                 Insert cover image
               </button>
             )}
           </div>
+          {imageOpen && (
+            <dialog
+              ref={dialog}
+              aria-labelledby="writeup-image-title"
+              onCancel={(event) => {
+                event.preventDefault()
+                closeImage()
+              }}
+              className="w-[min(32rem,calc(100%-2rem))] rounded border border-[#c8b9a5] bg-[#fffaf4] p-5 text-[#38291f] shadow-xl backdrop:bg-black/50"
+            >
+              <h4 id="writeup-image-title" className="mb-3 font-serif text-xl font-bold">
+                Insert image
+              </h4>
+              <AssetField
+                label="Image"
+                kind="image"
+                linkButtonLabel="Paste image link"
+                value={imageUrl}
+                onChange={(url) => {
+                  setImageUrl(url)
+                  setImageError('')
+                }}
+                disabled={disabled && !uploading}
+                onPendingChange={(pending) => {
+                  setUploading(pending)
+                  onPendingChange?.(pending)
+                }}
+              />
+              <label className="mt-4 block text-sm font-bold">
+                Image description (alt text)
+                <input
+                  className="mt-1 w-full rounded border border-[#c8b9a5] bg-white px-3 py-2"
+                  value={imageAlt}
+                  onChange={(event) => setImageAlt(event.target.value)}
+                />
+              </label>
+              {imageError && (
+                <p role="alert" className="mt-2 text-sm text-red-800">
+                  {imageError}
+                </p>
+              )}
+              <div className="mt-4 flex gap-2">
+                <button type="button" className={button} disabled={uploading} onClick={insertImage}>
+                  Insert image
+                </button>
+                <button type="button" className={button} disabled={uploading} onClick={closeImage}>
+                  Cancel
+                </button>
+              </div>
+            </dialog>
+          )}
           <div className="rounded border border-[#c8b9a5] bg-white text-[#38291f]">
             <EditorContent editor={editor} />
           </div>

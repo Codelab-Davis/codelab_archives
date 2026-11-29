@@ -25,6 +25,7 @@ type Props = {
   onChange: (value: string) => void
   disabled?: boolean
   onPendingChange?: (pending: boolean) => void
+  linkButtonLabel?: string
 }
 
 export default function AssetField({
@@ -34,6 +35,7 @@ export default function AssetField({
   onChange,
   disabled = false,
   onPendingChange,
+  linkButtonLabel = 'Paste link',
 }: Props) {
   const [mode, setMode] = useState<'upload' | 'link'>(() =>
     value && !uploadedFilename(value) ? 'link' : 'upload'
@@ -118,7 +120,7 @@ export default function AssetField({
             setMessage('')
           }}
         >
-          Paste link
+          {linkButtonLabel}
         </button>
       </div>
       {mode === 'link' ? (

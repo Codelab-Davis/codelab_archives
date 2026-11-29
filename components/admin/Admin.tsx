@@ -532,6 +532,8 @@ export default function Admin() {
                         setContent((current) => ({ ...current, body }))
                       }}
                       uploadedImage={content.coverImage}
+                      disabled={busy}
+                      onPendingChange={setBusy}
                     />
                   )}
                   <div className="flex flex-wrap gap-2">
