@@ -60,7 +60,7 @@ export default function TagInput({
               aria-label={`Remove tag ${tag}`}
               onClick={() => {
                 onTagsChange(tags.filter((_, i) => i !== index))
-                setFeedback('Tag removed.')
+                setFeedback('')
               }}
             >
               ×
