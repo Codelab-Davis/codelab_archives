@@ -5,6 +5,7 @@ import ArchiveEvent from '@/components/archive/ArchiveEvent'
 import WriteupEditor from '@/components/admin/WriteupEditor'
 import ConfirmationDialog from '@/components/admin/ConfirmationDialog'
 import AssetField from '@/components/admin/AssetField'
+import TagInput, { addTags } from '@/components/admin/TagInput'
 import FileCard from '@/components/FileCard'
 import { safeArchiveUrl } from '@/components/archive/ArchiveBody'
 import type { FileType } from '@/data/projectsData'
@@ -90,6 +91,7 @@ export default function Admin() {
     [item, setItem] = useState<Item | null>(null)
   const [content, setContent] = useState<Content>(empty),
     [kind, setKind] = useState<'event' | 'file'>('event')
+  const [tagInput, setTagInput] = useState('')
   const [view, setView] = useState<'list' | 'edit' | 'preview' | 'history'>('list')
   const [history, setHistory] = useState<Revision[]>([]),
     [query, setQuery] = useState(''),
@@ -114,7 +116,9 @@ export default function Admin() {
     confirmLabel: string
     run: () => void
   } | null>(null)
-  const dirty = JSON.stringify(content) !== JSON.stringify({ ...empty, ...(item?.draft || {}) })
+  const dirty =
+    Boolean(tagInput.trim()) ||
+    JSON.stringify(content) !== JSON.stringify({ ...empty, ...(item?.draft || {}) })
   async function load() {
     try {
       setItems(await api('items'))
@@ -143,6 +147,7 @@ export default function Admin() {
     clearActionFeedback()
     setItem(row || null)
     setKind(row?.kind || newKind)
+    setTagInput('')
     setContent({ ...empty, type: newKind === 'file' ? 'link' : '', ...(row?.draft || {}) })
     setNotice('')
     setError('')
@@ -191,9 +196,11 @@ export default function Admin() {
         id: item?.id,
         version: item?.version,
         kind,
-        content,
+        content:
+          action === 'save' ? { ...content, tags: addTags(content.tags, tagInput) } : content,
         ...extra,
       })
+      if (action === 'save') setTagInput('')
       const updated = Array.isArray(result) ? result[0] : result
       let savedItem = updated?.id ? updated : null
       if (updated?.id) {
@@ -462,25 +469,13 @@ export default function Admin() {
                     {field('slug', 'Slug')}
                     {kind === 'event' && field('date', 'Date (YYYY-MM-DD)')}
                     {kind === 'event' && field('quarter', 'Quarter')}
-                    <label className="block text-sm font-bold">
-                      Tags (comma separated)
-                      <input
-                        className={inputClass + ' mt-1'}
-                        value={content.tags.join(', ')}
-                        onChange={(e) =>
-                          setContent({
-                            ...content,
-                            tags: e.target.value.split(',').map((t) => t.trimStart()),
-                          })
-                        }
-                        onBlur={() =>
-                          setContent({
-                            ...content,
-                            tags: content.tags.map((t) => t.trim()).filter(Boolean),
-                          })
-                        }
-                      />
-                    </label>
+                    <TagInput
+                      tags={content.tags}
+                      input={tagInput}
+                      disabled={busy}
+                      onTagsChange={(tags) => setContent((current) => ({ ...current, tags }))}
+                      onInputChange={setTagInput}
+                    />
                     {kind === 'event' ? (
                       <>
                         {field('summary', 'Summary')}
