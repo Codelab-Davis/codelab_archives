@@ -25,6 +25,7 @@ type Props = {
   onChange: (value: string) => void
   disabled?: boolean
   onPendingChange?: (pending: boolean) => void
+  linkButtonLabel?: string
 }
 
 export default function AssetField({
@@ -34,6 +35,7 @@ export default function AssetField({
   onChange,
   disabled = false,
   onPendingChange,
+  linkButtonLabel = 'Paste link',
 }: Props) {
   const [mode, setMode] = useState<'upload' | 'link'>(() =>
     value && !uploadedFilename(value) ? 'link' : 'upload'
@@ -90,7 +92,11 @@ export default function AssetField({
       <legend className="px-1 text-sm font-bold">{label}</legend>
       <div className="flex flex-wrap gap-2">
         <label
-          className={button + (disabled ? ' cursor-not-allowed opacity-50' : ' cursor-pointer')}
+          className={
+            button +
+            ' focus-within:outline-2 focus-within:outline-[#79533b]' +
+            (disabled || busy ? ' cursor-not-allowed opacity-50' : ' cursor-pointer')
+          }
         >
           {filename
             ? 'Replace'
@@ -118,7 +124,7 @@ export default function AssetField({
             setMessage('')
           }}
         >
-          Paste link
+          {linkButtonLabel}
         </button>
       </div>
       {mode === 'link' ? (
@@ -132,6 +138,7 @@ export default function AssetField({
             {label} link
             <input
               className={inputClass + ' mt-1'}
+              disabled={disabled || busy}
               value={filename ? '' : value}
               onChange={(event) => onChange(event.target.value)}
               placeholder="https://"
