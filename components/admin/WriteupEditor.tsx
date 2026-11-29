@@ -282,7 +282,7 @@ export default function WriteupEditor({
                 event.preventDefault()
                 closeImage()
               }}
-              className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded border border-[#c8b9a5] bg-[#fffaf4] p-5 text-[#38291f] shadow-xl backdrop:bg-black/50"
+              className="fixed inset-0 !m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded border border-[#c8b9a5] bg-[#fffaf4] p-5 text-[#38291f] shadow-xl backdrop:bg-black/50"
             >
               <h4 id="writeup-image-title" className="mb-3 font-serif text-xl font-bold">
                 Insert image
