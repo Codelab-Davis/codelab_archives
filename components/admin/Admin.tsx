@@ -82,6 +82,30 @@ class ArchiveApiError extends Error {
     super(message)
   }
 }
+function DateInput({
+  value,
+  error,
+  onInput,
+}: {
+  value: string
+  error?: string
+  onInput: (value: string, incomplete: boolean) => void
+}) {
+  // Keep the initial value stable: assigning a date value during native segment entry clears partial input.
+  const initial = useRef(value)
+  return (
+    <input
+      className={inputClass + ' mt-1'}
+      id="archive-required-date"
+      aria-required="true"
+      aria-invalid={!!error || undefined}
+      aria-describedby={error ? 'archive-error-date' : undefined}
+      type="date"
+      defaultValue={initial.current}
+      onInput={(event) => onInput(event.currentTarget.value, event.currentTarget.validity.badInput)}
+    />
+  )
+}
 async function api(path: string, data?: unknown) {
   const response = await fetch(
     '/api/admin/' + path,
@@ -128,7 +152,14 @@ export default function Admin() {
     run: () => void
   } | null>(null)
   const [requiredErrors, setRequiredErrors] = useState<RequiredErrors>({})
+  const [dateKey, setDateKey] = useState(0)
+  const [dateIncomplete, setDateIncomplete] = useState(false)
+  function resetDate() {
+    setDateIncomplete(false)
+    setDateKey((n) => n + 1)
+  }
   const dirty =
+    dateIncomplete ||
     Boolean(tagInput.trim()) ||
     JSON.stringify(content) !== JSON.stringify({ ...empty, ...(item?.draft || {}) })
   async function load() {
@@ -158,6 +189,7 @@ export default function Admin() {
   function edit(row?: Item, newKind: 'event' | 'file' = 'event') {
     clearActionFeedback()
     setRequiredErrors({})
+    resetDate()
     setItem(row || null)
     setKind(row?.kind || newKind)
     setTagInput('')
@@ -193,6 +225,8 @@ export default function Admin() {
     }
     if (action === 'save' || action === 'publish') {
       const errors = validateRequired(kind, action === 'publish' ? item?.draft : content)
+      if (action === 'save' && kind === 'event' && dateIncomplete)
+        errors.date = 'Enter a valid event date (YYYY-MM-DD).'
       setRequiredErrors(errors)
       const first = (['title', 'slug', 'date', 'url'] as const).find((key) => errors[key])
       if (first) {
@@ -245,11 +279,13 @@ export default function Admin() {
       if (updated?.id) {
         setItem(updated)
         setContent({ ...empty, ...updated.draft })
+        resetDate()
       } else if (item?.id) {
         const current = await api('items?id=' + encodeURIComponent(item.id))
         savedItem = current
         setItem(current)
         setContent({ ...empty, ...current.draft })
+        resetDate()
       }
       await load()
       if (action === 'restore') {
@@ -317,20 +353,28 @@ export default function Admin() {
           value={content[key] as string}
           onChange={(e) => setContent({ ...content, [key]: e.target.value })}
         />
+      ) : key === 'date' ? (
+        <DateInput
+          key={dateKey}
+          value={content.date}
+          error={requiredErrors.date}
+          onInput={(value, incomplete) => {
+            setDateIncomplete(incomplete)
+            setContent((current) => ({ ...current, date: value }))
+          }}
+        />
       ) : (
         <input
           className={inputClass + ' mt-1'}
           id={`archive-required-${key}`}
-          aria-required={
-            ['title', 'slug'].includes(key) || (kind === 'event' && key === 'date') || undefined
-          }
+          aria-required={['title', 'slug'].includes(key) || undefined}
           aria-invalid={!!requiredErrors[key as keyof RequiredErrors] || undefined}
           aria-describedby={
             requiredErrors[key as keyof RequiredErrors] ? `archive-error-${key}` : undefined
           }
-          type={key === 'date' ? 'date' : 'text'}
+          type="text"
           value={content[key] as string}
-          onChange={(e) =>
+          onChange={(e) => {
             setContent((current) => ({
               ...current,
               [key]: e.target.value,
@@ -340,7 +384,7 @@ export default function Admin() {
                 ? { slug: titleSlug(e.target.value) }
                 : {}),
             }))
-          }
+          }}
         />
       )}
       {requiredErrors[key as keyof RequiredErrors] && (
