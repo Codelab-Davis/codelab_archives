@@ -158,6 +158,9 @@ export default function Admin() {
     setDateIncomplete(false)
     setDateKey((n) => n + 1)
   }
+  const lockEditor = (node: HTMLDivElement | null) => {
+    if (node) node.inert = actionFeedback?.type === 'progress'
+  }
   const dirty =
     dateIncomplete ||
     Boolean(tagInput.trim()) ||
@@ -198,10 +201,18 @@ export default function Admin() {
     setError('')
     setView('edit')
   }
+  function applySavedItem(saved: Item) {
+    setItem(saved)
+    setContent({ ...empty, ...saved.draft })
+    resetDate()
+  }
   async function mutate(action: string, extra: Record<string, unknown> = {}) {
+    if (busy) return
+    const saveBeforePublish = action === 'publish' && (!item || dirty)
+    const savingEdits = action === 'save' || saveBeforePublish
     const footerAction = action !== 'restore'
     if (footerAction) clearActionFeedback()
-    if (action === 'save') {
+    if (savingEdits) {
       let containsHtml = false
       visit(remark().parse(content.body), 'html', () => {
         containsHtml = true
@@ -214,7 +225,7 @@ export default function Admin() {
         return
       }
     }
-    if (action !== 'save' && action !== 'delete' && dirty) {
+    if (dirty && (action === 'status' || action === 'restore')) {
       if (footerAction)
         setActionFeedback({
           type: 'error',
@@ -224,9 +235,8 @@ export default function Admin() {
       return
     }
     if (action === 'save' || action === 'publish') {
-      const errors = validateRequired(kind, action === 'publish' ? item?.draft : content)
-      if (action === 'save' && kind === 'event' && dateIncomplete)
-        errors.date = 'Enter a valid event date (YYYY-MM-DD).'
+      const errors = validateRequired(kind, content)
+      if (kind === 'event' && dateIncomplete) errors.date = 'Enter a valid event date (YYYY-MM-DD).'
       setRequiredErrors(errors)
       const first = (['title', 'slug', 'date', 'url'] as const).find((key) => errors[key])
       if (first) {
@@ -250,6 +260,7 @@ export default function Admin() {
               : 'Unpublishing'
     const feedbackToken = feedbackVersion.current
     if (footerAction) setActionFeedback({ type: 'progress', message: `${label}…` })
+    let savedForPublish = false
     try {
       if (action === 'delete' && item) {
         await api('delete', { id: item.id, version: item.version })
@@ -265,27 +276,35 @@ export default function Admin() {
         requestAnimationFrame(() => document.getElementById('archive-notice')?.focus())
         return
       }
-      const result = await api(action, {
-        id: item?.id,
-        version: item?.version,
-        kind,
-        content:
-          action === 'save' ? { ...content, tags: addTags(content.tags, tagInput) } : content,
-        ...extra,
-      })
-      if (action === 'save') setTagInput('')
-      const updated = Array.isArray(result) ? result[0] : result
-      let savedItem = updated?.id ? updated : null
-      if (updated?.id) {
-        setItem(updated)
-        setContent({ ...empty, ...updated.draft })
-        resetDate()
-      } else if (item?.id) {
-        const current = await api('items?id=' + encodeURIComponent(item.id))
-        savedItem = current
-        setItem(current)
-        setContent({ ...empty, ...current.draft })
-        resetDate()
+      let activeItem = item
+      if (savingEdits) {
+        const result = await api('save', {
+          id: item?.id,
+          version: item?.version,
+          kind,
+          content: { ...content, tags: addTags(content.tags, tagInput) },
+        })
+        const saved = Array.isArray(result) ? result[0] : result
+        if (!saved?.id)
+          throw new Error('The saved draft could not be confirmed. Refresh the dashboard.')
+        activeItem = saved
+        setTagInput('')
+        applySavedItem(saved)
+        setItems((current) => [saved, ...current.filter((entry) => entry.id !== saved.id)])
+        savedForPublish = saveBeforePublish
+      }
+      let savedItem = activeItem
+      if (action !== 'save' && activeItem) {
+        const result = await api(action, {
+          id: activeItem.id,
+          version: activeItem.version,
+          ...extra,
+        })
+        const updated = Array.isArray(result) ? result[0] : result
+        savedItem = updated?.id
+          ? updated
+          : await api('items?id=' + encodeURIComponent(activeItem.id))
+        if (savedItem) applySavedItem(savedItem)
       }
       await load()
       if (action === 'restore') {
@@ -325,11 +344,18 @@ export default function Admin() {
         if (first)
           requestAnimationFrame(() => document.getElementById(`archive-required-${first}`)?.focus())
       }
-      const message = /conflict|version/i.test(detail)
-        ? detail + ' Reload the item before retrying.'
-        : detail
-      if (footerAction) setActionFeedback({ type: 'error', message: `${label} failed. ${message}` })
-      else setError(detail + ' If another officer edited this item, reload it before retrying.')
+      const message =
+        /conflict|version/i.test(detail) && !/reload/i.test(detail)
+          ? detail + ' Reload the item before retrying.'
+          : detail
+      if (footerAction) {
+        const prefix = savedForPublish
+          ? 'Draft saved. Publishing failed.'
+          : saveBeforePublish
+            ? 'Saving draft failed. Publishing did not start.'
+            : `${label} failed.`
+        setActionFeedback({ type: 'error', message: `${prefix} ${message}` })
+      } else setError(detail + ' If another officer edited this item, reload it before retrying.')
     } finally {
       setBusy(false)
     }
@@ -594,7 +620,7 @@ export default function Admin() {
                     </span>
                   </div>
                   <p className="text-sm">* Required fields</p>
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div ref={lockEditor} className="grid gap-4 md:grid-cols-2">
                     {field('title', 'Title')}
                     {field('slug', 'Slug')}
                     {kind === 'event' && field('date', 'Date (YYYY-MM-DD)')}
@@ -661,16 +687,18 @@ export default function Admin() {
                     )}
                   </div>
                   {kind === 'event' && (
-                    <WriteupEditor
-                      value={content.body}
-                      onChange={(body) => {
-                        clearActionFeedback()
-                        setContent((current) => ({ ...current, body }))
-                      }}
-                      uploadedImage={content.coverImage}
-                      disabled={busy}
-                      onPendingChange={setBusy}
-                    />
+                    <div ref={lockEditor}>
+                      <WriteupEditor
+                        value={content.body}
+                        onChange={(body) => {
+                          clearActionFeedback()
+                          setContent((current) => ({ ...current, body }))
+                        }}
+                        uploadedImage={content.coverImage}
+                        disabled={busy}
+                        onPendingChange={setBusy}
+                      />
+                    </div>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {actionFeedback && (
@@ -693,23 +721,22 @@ export default function Admin() {
                     <button disabled={busy} className={button} onClick={() => mutate('save')}>
                       Save draft
                     </button>
+                    <button
+                      disabled={busy}
+                      className={button}
+                      onClick={() =>
+                        setConfirmation({
+                          title: 'Publish this item?',
+                          description: 'The current version will be saved and made public.',
+                          confirmLabel: 'Publish',
+                          run: () => mutate('publish'),
+                        })
+                      }
+                    >
+                      Publish
+                    </button>
                     {item && (
                       <>
-                        <button
-                          disabled={busy}
-                          className={button}
-                          onClick={() => {
-                            setConfirmation({
-                              title: 'Publish saved draft?',
-                              description:
-                                'The saved draft will become public. Unsaved edits are not included.',
-                              confirmLabel: 'Publish saved draft',
-                              run: () => mutate('publish'),
-                            })
-                          }}
-                        >
-                          Publish saved draft
-                        </button>
                         <button
                           disabled={busy}
                           className={button}
