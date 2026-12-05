@@ -197,6 +197,9 @@ export async function POST(
     } else if (action === 'status' && ['draft', 'archived'].includes(input.status)) {
       name = 'archives_set_status'
       args = { input_id: input.id, input_status: input.status, expected_version: version }
+    } else if (action === 'delete') {
+      name = 'archives_delete'
+      args = { input_id: input.id, expected_version: version }
     } else if (action === 'restore' && input.revisionId) {
       name = 'archives_restore'
       args = { input_id: input.id, revision_id: input.revisionId, expected_version: version }
@@ -215,10 +218,17 @@ export async function POST(
           },
           400
         )
+      if (action === 'delete' && result.error.code === '42501')
+        return json({ error: 'Forbidden' }, 403)
+      if (action === 'delete' && result.error.code === 'P0002')
+        return json(
+          { error: 'This item is already gone. Refresh Archive Studio to update the dashboard.' },
+          404
+        )
       const conflict = result.error.code === 'PT409' || result.error.code === '40001'
       return json({ error: result.error.message }, conflict ? 409 : 400)
     }
-    return json(result.data)
+    return json(action === 'delete' ? { deleted: true } : result.data)
   } catch (error) {
     return failure(error)
   }

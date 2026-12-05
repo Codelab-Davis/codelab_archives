@@ -34,6 +34,7 @@ test('officer workflow through real admin handlers and an isolated mock Supabase
       res.writeHead(200, { 'content-type': asset.type })
       return res.end(asset.raw)
     }
+    if (url.pathname === '/rest/v1/archive_published') return reply(item?.published ? [item] : [])
     // Simulate private data access, independently of the handler's guard.
     if (req.headers.authorization !== 'Bearer valid-access' || !officer) return reply({ message: 'Forbidden' }, 403)
     if (url.pathname === '/rest/v1/archive_items') return reply(item && (!url.searchParams.has('id') || url.searchParams.get('id') === `eq.${item.id}`) ? [item] : [])
@@ -44,8 +45,12 @@ test('officer workflow through real admin handlers and an isolated mock Supabase
     if (action === 'archives_publish' && duplicatePublish) return reply({ code: '23505', message: 'duplicate key value violates unique constraint \"archive_items_published_slug\"' }, 409)
     if (!url.pathname.startsWith('/rest/v1/rpc/archives_')) return reply({}, 404)
     if (action !== 'archives_save' || args.input_id) {
-      if (!item || args.input_id !== item.id) return reply({ message: 'Not found' }, 404)
+      if (!item || args.input_id !== item.id) return reply({ message: 'Not found', code: 'P0002' }, 404)
       if (args.expected_version !== item.version) return reply({ message: 'Version conflict', code: 'PT409' }, 409)
+    }
+    if (action === 'archives_delete') {
+      item = null; revisions = []; manifest = []
+      return reply(null)
     }
     let revisionAction
     if (action === 'archives_save') {
@@ -81,7 +86,7 @@ test('officer workflow through real admin handlers and an isolated mock Supabase
   const post = (action, data, cookie = auth) => request(`/api/admin/${action}`, { method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json' }, body: JSON.stringify(data) })
   const result = async (r, status = 200) => { const data = await r.json(); assert.equal(r.status, status, JSON.stringify(data)); return data }
   for (const path of ['/api/admin/items', '/api/admin/history?id=item-1', '/api/admin/asset?path=x']) assert.equal((await get(path, '')).status, 401)
-  for (const action of ['save', 'publish', 'restore', 'status', 'upload']) await result(await post(action, {}, ''), 401)
+  for (const action of ['save', 'publish', 'restore', 'status', 'upload', 'delete']) await result(await post(action, {}, ''), 401)
   officer = false; assert.equal((await get('/api/admin/items')).status, 403); officer = true
   const upload = async (type, bytes, name = 'photo.png') => { const form = new FormData(); form.set('file', new Blob([bytes], { type }), name); return request('/api/admin/upload', { method: 'POST', headers: { cookie: auth, origin: base }, body: form }) }
   await result(await upload('text/html', '<html>'), 400)
@@ -141,4 +146,24 @@ test('officer workflow through real admin handlers and an isolated mock Supabase
   assert.equal(current.status, 'archived'); assert.equal(current.published, null)
   history = await result(await get(`/api/admin/history?id=${current.id}`))
   assert.deepEqual(history.map((r) => r.action), ['archive', 'unpublish', 'restore', 'save', 'publish', 'save'])
+  current = await result(await post('publish', { id: current.id, version: current.version }))
+  const identity = { id: current.id, version: current.version }
+  officer = false
+  await result(await post('delete', identity), 403)
+  officer = true
+  await result(await post('delete', { ...identity, version: current.version - 1 }), 409)
+  const listing = async () => (await get('/blog', '')).text()
+  assert.match(await listing(), /href="\/blog\/original"/)
+  assert.equal((await get('/blog/original', '')).status, 200)
+  assert.deepEqual(await result(await post('delete', identity)), { deleted: true })
+  assert.doesNotMatch(await listing(), /href="\/blog\/original"/)
+  assert.equal((await get('/blog/original', '')).status, 404)
+  assert.equal((await get(canonical, '')).status, 404)
+  assert.deepEqual(await result(await get('/api/admin/items')), [])
+  assert.deepEqual(await result(await get('/api/admin/history?id=' + identity.id)), [])
+  await result(await post('delete', identity), 404)
+  const draft = await result(await post('save', {
+    kind: 'file', content: { ...content, url: 'https://example.org/file.pdf' },
+  }))
+  assert.deepEqual(await result(await post('delete', { id: draft.id, version: draft.version })), { deleted: true })
 })

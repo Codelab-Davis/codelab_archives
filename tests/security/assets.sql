@@ -49,3 +49,40 @@ select public.test_assert(
 );
 reset role;
 select 'published asset security tests passed' as result;
+
+-- Delete a published item and its revisions and publication links, keeping storage intact.
+set role authenticated;
+select public.archives_publish(id,3,array['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/photo.png']) from asset_fixture;
+do $$ begin
+  perform public.archives_delete((select id from asset_fixture),3);
+  raise exception 'stale delete succeeded';
+exception when sqlstate 'PT409' then null; end $$;
+select set_config('request.jwt.claims','{"sub":"22222222-2222-2222-2222-222222222222","email":"outsider@ucdavis.edu","app_metadata":{"provider":"google"}}',false);
+do $$ begin
+  perform public.archives_delete((select id from asset_fixture),4);
+  raise exception 'non-officer delete succeeded';
+exception when insufficient_privilege then null; end $$;
+select set_config('request.jwt.claims','{"sub":"11111111-1111-1111-1111-111111111111","email":"officer@ucdavis.edu","app_metadata":{"provider":"google"}}',false);
+reset role;
+set role anon;
+do $$ begin
+  perform public.archives_delete(gen_random_uuid(),1);
+  raise exception 'anonymous delete succeeded';
+exception when insufficient_privilege then null; end $$;
+select public.test_assert(exists(select 1 from public.archive_published where slug='asset-test'), 'failed deletes keep publication live');
+reset role;
+set role authenticated;
+select public.archives_delete(id,4) from asset_fixture;
+select public.test_assert(not exists(select 1 from public.archive_items where id=(select id from asset_fixture)), 'published item deleted');
+select public.test_assert(not exists(select 1 from public.archive_revisions where item_id=(select id from asset_fixture)), 'revision history deleted');
+select public.test_assert(not public.archives_asset_is_published('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/photo.png'), 'deleted item no longer grants public asset access');
+select public.test_assert(exists(select 1 from storage.objects where name='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/photo.png'), 'storage object retained');
+truncate asset_fixture;
+insert into asset_fixture select id,version from public.archives_save(null,'file',
+'{"title":"Draft delete","slug":"draft-delete","date":"","quarter":"","tags":[],"summary":"","coverImage":"","videoUrl":"","slidesUrl":"","body":"","description":"","type":"link","url":"https://example.org/file.pdf"}',null);
+select public.archives_delete(id,version) from asset_fixture;
+select public.test_assert(not exists(select 1 from public.archive_items where id=(select id from asset_fixture)), 'draft item deleted');
+reset role;
+set role anon;
+select public.test_assert(not exists(select 1 from public.archive_published where slug='asset-test'), 'deleted item no longer publicly listed');
+reset role;

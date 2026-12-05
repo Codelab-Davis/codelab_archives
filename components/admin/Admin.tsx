@@ -182,7 +182,7 @@ export default function Admin() {
         return
       }
     }
-    if (action !== 'save' && dirty) {
+    if (action !== 'save' && action !== 'delete' && dirty) {
       if (footerAction)
         setActionFeedback({
           type: 'error',
@@ -207,14 +207,30 @@ export default function Admin() {
     const label =
       action === 'save'
         ? 'Saving draft'
-        : action === 'publish'
-          ? 'Publishing'
-          : extra.status === 'archived'
-            ? 'Archiving'
-            : 'Unpublishing'
+        : action === 'delete'
+          ? 'Deleting item'
+          : action === 'publish'
+            ? 'Publishing'
+            : extra.status === 'archived'
+              ? 'Archiving'
+              : 'Unpublishing'
     const feedbackToken = feedbackVersion.current
     if (footerAction) setActionFeedback({ type: 'progress', message: `${label}…` })
     try {
+      if (action === 'delete' && item) {
+        await api('delete', { id: item.id, version: item.version })
+        setItems((current) => current.filter((row) => row.id !== item.id))
+        setItem(null)
+        setHistory([])
+        setContent(empty)
+        setTagInput('')
+        setRequiredErrors({})
+        setActionFeedback(null)
+        setView('list')
+        setNotice(`Deleted ${item.draft.title || `this ${item.kind}`}.`)
+        requestAnimationFrame(() => document.getElementById('archive-notice')?.focus())
+        return
+      }
       const result = await api(action, {
         id: item?.id,
         version: item?.version,
@@ -367,7 +383,12 @@ export default function Admin() {
         </p>
       )}
       {notice && (
-        <p role="status" className="mb-4 rounded border border-green-500 bg-green-50 p-3 text-sm">
+        <p
+          id="archive-notice"
+          tabIndex={-1}
+          role="status"
+          className="mb-4 rounded border border-green-500 bg-green-50 p-3 text-sm"
+        >
           {notice}
         </p>
       )}
@@ -674,6 +695,25 @@ export default function Admin() {
                           }}
                         >
                           Archive
+                        </button>
+                        <button
+                          disabled={busy}
+                          className="ml-auto rounded border border-red-800 px-4 py-2 text-sm font-bold text-red-900 hover:bg-red-50 disabled:opacity-50"
+                          onClick={() =>
+                            setConfirmation({
+                              title: `Delete ${item.draft.title ? `“${item.draft.title}”` : `this ${item.kind}`}?`,
+                              description:
+                                'This permanently deletes the item and its revision history.' +
+                                (item.status === 'published'
+                                  ? ' It will be removed from the public site.'
+                                  : '') +
+                                (dirty ? ' Unsaved edits will also be lost.' : ''),
+                              confirmLabel: 'Delete',
+                              run: () => mutate('delete'),
+                            })
+                          }
+                        >
+                          Delete
                         </button>
                       </>
                     )}
