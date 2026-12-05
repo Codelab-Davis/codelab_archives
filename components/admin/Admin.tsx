@@ -367,9 +367,7 @@ export default function Admin() {
         <input
           className={inputClass + ' mt-1'}
           id={`archive-required-${key}`}
-          aria-required={
-            ['title', 'slug'].includes(key) || (kind === 'event' && key === 'date') || undefined
-          }
+          aria-required={['title', 'slug'].includes(key) || undefined}
           aria-invalid={!!requiredErrors[key as keyof RequiredErrors] || undefined}
           aria-describedby={
             requiredErrors[key as keyof RequiredErrors] ? `archive-error-${key}` : undefined
