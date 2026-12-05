@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getClient, requireOfficer } from '../../../../lib/archive/server'
 import { authConfig } from '../../../../lib/archive/auth'
 import { publishedAssetPaths } from './assets'
+import { validateRequired } from '../../../../lib/archive/required'
 
 export const dynamic = 'force-dynamic'
 const json = (data: unknown, status = 200) =>
@@ -146,6 +147,9 @@ export async function POST(
         JSON.stringify(input.content).length > 500000
       )
         return json({ error: 'Invalid or oversized content' }, 400)
+      const errors = validateRequired(input.kind, input.content)
+      if (Object.keys(errors).length)
+        return json({ error: 'Required fields are invalid.', fields: errors }, 400)
       for (const field of ['coverImage', 'url', 'slidesUrl', 'videoUrl']) {
         const value = input.content[field]
         if (
@@ -165,11 +169,16 @@ export async function POST(
       }
     } else if (action === 'publish') {
       const current = await client
-        .from<{ draft: unknown }>('archive_items')
-        .select('draft')
+        .from<{ draft: unknown; kind: string; version: number }>('archive_items')
+        .select('draft,kind,version')
         .eq('id', input.id)
         .maybeSingle()
       if (current.error || !current.data) return json({ error: 'Item not found' }, 404)
+      if (current.data.version !== version)
+        return json({ error: 'Version conflict. Reload the item before retrying.' }, 409)
+      const errors = validateRequired(current.data.kind, current.data.draft)
+      if (Object.keys(errors).length)
+        return json({ error: 'Required fields are invalid.', fields: errors }, 400)
       if (
         /\/api\/admin\/asset\?|\/storage\/v1\/object\/sign\/|\/object\/sign\//i.test(
           JSON.stringify(current.data.draft)
@@ -194,6 +203,18 @@ export async function POST(
     } else return json({ error: 'Invalid action' }, 400)
     const result = await client.rpc(name, args)
     if (result.error) {
+      if (
+        action === 'publish' &&
+        result.error.code === '23505' &&
+        /archive_items_published_slug/.test(result.error.message)
+      )
+        return json(
+          {
+            error: 'This slug is already published. Choose another slug.',
+            fields: { slug: 'This slug is already published. Choose another slug.' },
+          },
+          400
+        )
       const conflict = result.error.code === 'PT409' || result.error.code === '40001'
       return json({ error: result.error.message }, conflict ? 409 : 400)
     }

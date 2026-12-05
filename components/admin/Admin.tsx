@@ -7,6 +7,7 @@ import ConfirmationDialog from '@/components/admin/ConfirmationDialog'
 import AssetField from '@/components/admin/AssetField'
 import TagInput, { addTags } from '@/components/admin/TagInput'
 import FileCard from '@/components/FileCard'
+import { validateRequired, type RequiredErrors } from '../../lib/archive/required'
 import { safeArchiveUrl } from '@/components/archive/ArchiveBody'
 import type { FileType } from '@/data/projectsData'
 import { remark } from 'remark'
@@ -73,6 +74,14 @@ const titleSlug = (title: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
+class ArchiveApiError extends Error {
+  constructor(
+    message: string,
+    public fields?: RequiredErrors
+  ) {
+    super(message)
+  }
+}
 async function api(path: string, data?: unknown) {
   const response = await fetch(
     '/api/admin/' + path,
@@ -85,7 +94,7 @@ async function api(path: string, data?: unknown) {
         }
   )
   const result = await response.json()
-  if (!response.ok) throw new Error(result.error || 'Request failed')
+  if (!response.ok) throw new ArchiveApiError(result.error || 'Request failed', result.fields)
   return result
 }
 export default function Admin() {
@@ -118,6 +127,7 @@ export default function Admin() {
     confirmLabel: string
     run: () => void
   } | null>(null)
+  const [requiredErrors, setRequiredErrors] = useState<RequiredErrors>({})
   const dirty =
     Boolean(tagInput.trim()) ||
     JSON.stringify(content) !== JSON.stringify({ ...empty, ...(item?.draft || {}) })
@@ -147,6 +157,7 @@ export default function Admin() {
   }, [dirty, busy, view])
   function edit(row?: Item, newKind: 'event' | 'file' = 'event') {
     clearActionFeedback()
+    setRequiredErrors({})
     setItem(row || null)
     setKind(row?.kind || newKind)
     setTagInput('')
@@ -179,6 +190,16 @@ export default function Admin() {
         })
       else setError('You have unsaved edits. Save them or reload the item before continuing.')
       return
+    }
+    if (action === 'save' || action === 'publish') {
+      const errors = validateRequired(kind, action === 'publish' ? item?.draft : content)
+      setRequiredErrors(errors)
+      const first = (['title', 'slug', 'date', 'url'] as const).find((key) => errors[key])
+      if (first) {
+        setActionFeedback({ type: 'error', message: Object.values(errors).join(' ') })
+        requestAnimationFrame(() => document.getElementById(`archive-required-${first}`)?.focus())
+        return
+      }
     }
     setBusy(true)
     setError('')
@@ -246,6 +267,12 @@ export default function Admin() {
       }
     } catch (e) {
       const detail = (e as Error).message
+      if (e instanceof ArchiveApiError && e.fields && footerAction) {
+        setRequiredErrors(e.fields)
+        const first = (['title', 'slug', 'date', 'url'] as const).find((key) => e.fields?.[key])
+        if (first)
+          requestAnimationFrame(() => document.getElementById(`archive-required-${first}`)?.focus())
+      }
       const message = /conflict|version/i.test(detail)
         ? detail + ' Reload the item before retrying.'
         : detail
@@ -267,6 +294,7 @@ export default function Admin() {
   const field = (key: keyof Content, label: string, multiline = false) => (
     <label className="block text-sm font-bold">
       {label}
+      {['title', 'slug'].includes(key) || (kind === 'event' && key === 'date') ? ' *' : ''}
       {multiline ? (
         <textarea
           className={inputClass + ' mt-1 min-h-24'}
@@ -276,6 +304,14 @@ export default function Admin() {
       ) : (
         <input
           className={inputClass + ' mt-1'}
+          id={`archive-required-${key}`}
+          aria-required={
+            ['title', 'slug'].includes(key) || (kind === 'event' && key === 'date') || undefined
+          }
+          aria-invalid={!!requiredErrors[key as keyof RequiredErrors] || undefined}
+          aria-describedby={
+            requiredErrors[key as keyof RequiredErrors] ? `archive-error-${key}` : undefined
+          }
           type={key === 'date' ? 'date' : 'text'}
           value={content[key] as string}
           onChange={(e) =>
@@ -290,6 +326,11 @@ export default function Admin() {
             }))
           }
         />
+      )}
+      {requiredErrors[key as keyof RequiredErrors] && (
+        <span id={`archive-error-${key}`} className="mt-1 block text-sm font-normal text-red-900">
+          {requiredErrors[key as keyof RequiredErrors]}
+        </span>
       )}
     </label>
   )
@@ -472,8 +513,14 @@ export default function Admin() {
               {view === 'edit' && (
                 <div
                   className="space-y-5"
-                  onInputCapture={clearActionFeedback}
-                  onChangeCapture={clearActionFeedback}
+                  onInputCapture={() => {
+                    clearActionFeedback()
+                    setRequiredErrors({})
+                  }}
+                  onChangeCapture={() => {
+                    clearActionFeedback()
+                    setRequiredErrors({})
+                  }}
                 >
                   <div className="flex items-center justify-between">
                     <h2 className="font-serif text-2xl">{item ? `Edit ${kind}` : `New ${kind}`}</h2>
@@ -481,6 +528,7 @@ export default function Admin() {
                       {item ? `${item.status} · version ${item.version}` : 'Unsaved draft'}
                     </span>
                   </div>
+                  <p className="text-sm">* Required fields</p>
                   <div className="grid gap-4 md:grid-cols-2">
                     {field('title', 'Title')}
                     {field('slug', 'Slug')}
@@ -535,9 +583,12 @@ export default function Admin() {
                           key={`file-${item?.id || 'new'}`}
                           label="File"
                           kind="file"
+                          required
+                          error={requiredErrors.url}
                           value={content.url}
                           onChange={(value) => {
                             clearActionFeedback()
+                            setRequiredErrors({})
                             setContent((current) => ({ ...current, url: value }))
                           }}
                         />
