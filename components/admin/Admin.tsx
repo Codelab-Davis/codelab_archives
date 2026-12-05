@@ -4,6 +4,7 @@ import Link from 'next/link'
 import ArchiveEvent from '@/components/archive/ArchiveEvent'
 import WriteupEditor from '@/components/admin/WriteupEditor'
 import ConfirmationDialog from '@/components/admin/ConfirmationDialog'
+import RevisionHistory from '@/components/admin/RevisionHistory'
 import AssetField from '@/components/admin/AssetField'
 import TagInput, { addTags } from '@/components/admin/TagInput'
 import FileCard from '@/components/FileCard'
@@ -863,61 +864,21 @@ export default function Admin() {
                   )}
                 </div>
               )}
-              {view === 'history' && (
-                <div>
-                  <h2 className="mb-4 font-serif text-2xl">Revision history</h2>
-                  <p className="mb-4 text-sm">
-                    Compare each immutable revision with the current draft. Restoring changes only
-                    the draft.
-                  </p>
-                  {history.map((r) => (
-                    <details key={r.id} className="mb-3 rounded border border-[#d2c1af] p-4">
-                      <summary className="cursor-pointer font-bold">
-                        v{r.version} · {r.action} · {r.actor_email} ·{' '}
-                        {new Date(r.created_at).toLocaleString()}
-                      </summary>
-                      <p className="mt-3 text-sm font-bold">
-                        Changed fields:{' '}
-                        {Object.keys(empty)
-                          .filter(
-                            (key) =>
-                              JSON.stringify(r.draft?.[key as keyof Content]) !==
-                              JSON.stringify(content[key as keyof Content])
-                          )
-                          .join(', ') || 'none'}
-                      </p>
-                      <div className="grid gap-3 py-4 md:grid-cols-2">
-                        <div>
-                          <h3>Revision</h3>
-                          <pre className="overflow-auto whitespace-pre-wrap text-xs">
-                            {JSON.stringify(r.draft, null, 2)}
-                          </pre>
-                        </div>
-                        <div>
-                          <h3>Current draft</h3>
-                          <pre className="overflow-auto whitespace-pre-wrap text-xs">
-                            {JSON.stringify(content, null, 2)}
-                          </pre>
-                        </div>
-                      </div>
-                      <button
-                        disabled={busy}
-                        className={button}
-                        onClick={() => {
-                          setConfirmation({
-                            title: `Restore revision ${r.version} to draft?`,
-                            description:
-                              'This replaces the current saved draft with this revision. The public version remains unchanged until you publish.',
-                            confirmLabel: 'Restore to draft',
-                            run: () => mutate('restore', { revisionId: r.id }),
-                          })
-                        }}
-                      >
-                        Restore to draft
-                      </button>
-                    </details>
-                  ))}
-                </div>
+              {view === 'history' && item && (
+                <RevisionHistory
+                  revisions={history}
+                  currentDraft={item.draft}
+                  busy={busy}
+                  onRestore={(revision) =>
+                    setConfirmation({
+                      title: `Restore version ${revision.version} to draft?`,
+                      description:
+                        'This replaces your saved draft. The live page stays as it is until you publish.',
+                      confirmLabel: 'Restore to draft',
+                      run: () => mutate('restore', { revisionId: revision.id }),
+                    })
+                  }
+                />
               )}
             </>
           )}

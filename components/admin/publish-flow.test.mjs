@@ -72,13 +72,17 @@ const fixture = {
   updated_at: '2026-05-10T00:00:00Z',
 }
 
-async function openStudio(t, { saveError, publishError, initialItem = fixture } = {}) {
+async function openStudio(
+  t,
+  { saveError, publishError, initialItem = fixture, revisions = [] } = {}
+) {
   let current = initialItem
   const writes = []
   const reply = (body, ok = true) => ({ json: async () => body, ok })
   globalThis.fetch = async (url, options) => {
     const action = url.replace('/api/admin/', '')
     if (action === 'items') return reply(current ? [current] : [])
+    if (action.startsWith('history?id=')) return reply(revisions)
     const data = JSON.parse(options.body)
     writes.push({ action, data })
     if (action === 'save') {
@@ -238,4 +242,54 @@ test('Publish validates the current date before saving or publishing', async (t)
   await form.confirm()
   assert.equal(form.writes.length, 0)
   assert.match(form.container.textContent, /Enter a valid event date/)
+})
+
+test('history compares a revision against the saved draft and confirms a restore', async (t) => {
+  const revisions = [
+    {
+      id: 'revision-3',
+      version: 3,
+      action: 'save',
+      actor_email: 'officer@example.org',
+      created_at: fixture.updated_at,
+      draft: { ...draft, title: 'Earlier title', body: 'Earlier writeup' },
+    },
+    {
+      id: 'revision-2',
+      version: 2,
+      action: 'publish',
+      actor_email: 'legacy-import',
+      created_at: fixture.updated_at,
+      draft,
+    },
+  ]
+  const { container, setInput, writes } = await openStudio(t, { revisions })
+  await setInput('archive-required-title', 'Unsaved title')
+  const history = [...container.querySelectorAll('button')].find(
+    (button) => button.textContent.trim() === 'History'
+  )
+  await act(async () => history.click())
+  const section = [...container.querySelectorAll('section')].find(
+    (el) => el.querySelector('h2')?.textContent === 'Version history'
+  )
+  const rows = section.querySelectorAll(':scope > details')
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].open, true)
+  assert.match(rows[0].textContent, /Draft saved.*Earlier title.*Edit this event/)
+  assert.doesNotMatch(rows[0].textContent, /Unsaved title|2026-05-10/)
+  assert.equal(rows[0].querySelector('details').open, false)
+  assert.match(
+    rows[0].querySelector('details').querySelector('summary').textContent,
+    /View writeup changes/
+  )
+  assert.match(
+    rows[1].textContent,
+    /Imported from the old archive.*Matches the current saved draft/
+  )
+  await act(async () => rows[0].querySelector('button').click())
+  assert.match(
+    container.querySelector('dialog').textContent,
+    /Restore version 3 to draft\?.*The live page stays as it is until you publish/
+  )
+  assert.equal(writes.length, 0)
 })
