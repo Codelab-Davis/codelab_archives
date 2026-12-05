@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import ArchiveEvent from '@/components/archive/ArchiveEvent'
 import WriteupEditor from '@/components/admin/WriteupEditor'
@@ -158,8 +158,16 @@ export default function Admin() {
     setDateIncomplete(false)
     setDateKey((n) => n + 1)
   }
-  const lockEditor = (node: HTMLDivElement | null) => {
-    if (node) node.inert = actionFeedback?.type === 'progress'
+  const actionInProgress = actionFeedback?.type === 'progress'
+  const lockEditor = useCallback(
+    (node: HTMLDivElement | null) => {
+      node?.toggleAttribute('inert', actionInProgress)
+    },
+    [actionInProgress]
+  )
+  function clearFieldFeedback() {
+    clearActionFeedback()
+    setRequiredErrors({})
   }
   const dirty =
     dateIncomplete ||
@@ -385,6 +393,7 @@ export default function Admin() {
           value={content.date}
           error={requiredErrors.date}
           onInput={(value, incomplete) => {
+            clearFieldFeedback()
             setDateIncomplete(incomplete)
             setContent((current) => ({ ...current, date: value }))
           }}
@@ -602,17 +611,7 @@ export default function Admin() {
                 )}
               </fieldset>
               {view === 'edit' && (
-                <div
-                  className="space-y-5"
-                  onInputCapture={() => {
-                    clearActionFeedback()
-                    setRequiredErrors({})
-                  }}
-                  onChangeCapture={() => {
-                    clearActionFeedback()
-                    setRequiredErrors({})
-                  }}
-                >
+                <div className="space-y-5" onChange={clearFieldFeedback}>
                   <div className="flex items-center justify-between">
                     <h2 className="font-serif text-2xl">{item ? `Edit ${kind}` : `New ${kind}`}</h2>
                     <span className="text-xs">
