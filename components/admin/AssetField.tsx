@@ -25,6 +25,8 @@ type Props = {
   onChange: (value: string) => void
   disabled?: boolean
   onPendingChange?: (pending: boolean) => void
+  required?: boolean
+  error?: string
   linkButtonLabel?: string
 }
 
@@ -35,6 +37,8 @@ export default function AssetField({
   onChange,
   disabled = false,
   onPendingChange,
+  required = false,
+  error,
   linkButtonLabel = 'Paste link',
 }: Props) {
   const [mode, setMode] = useState<'upload' | 'link'>(() =>
@@ -88,8 +92,17 @@ export default function AssetField({
     }
   }
   return (
-    <fieldset className="min-w-0 space-y-2 rounded border border-[#c8b9a5] p-3">
-      <legend className="px-1 text-sm font-bold">{label}</legend>
+    <fieldset
+      id={required ? 'archive-required-url' : undefined}
+      tabIndex={required ? -1 : undefined}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? 'archive-error-url' : undefined}
+      className="min-w-0 space-y-2 rounded border border-[#c8b9a5] p-3"
+    >
+      <legend className="px-1 text-sm font-bold">
+        {label}
+        {required ? ' *' : ''}
+      </legend>
       <div className="flex flex-wrap gap-2">
         <label
           className={
@@ -104,6 +117,9 @@ export default function AssetField({
           <input
             className="sr-only"
             type="file"
+            aria-required={required || undefined}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'archive-error-url' : undefined}
             accept={allowed.join(',')}
             disabled={disabled || busy}
             onClick={() => setMode('upload')}
@@ -141,6 +157,9 @@ export default function AssetField({
               disabled={disabled || busy}
               value={filename ? '' : value}
               onChange={(event) => onChange(event.target.value)}
+              aria-required={required || undefined}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'archive-error-url' : undefined}
               placeholder="https://"
             />
           </label>
@@ -166,6 +185,11 @@ export default function AssetField({
         >
           Remove
         </button>
+      )}
+      {error && (
+        <p id="archive-error-url" className="text-sm text-red-900">
+          {error}
+        </p>
       )}
       {busy && (
         <p role="status" className="text-sm">

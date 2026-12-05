@@ -13,7 +13,7 @@ const cookies = (r) => r.headers.getSetCookie().map((s) => s.split(';')[0]).join
 const copy = (v) => structuredClone(v)
 
 test('officer workflow through real admin handlers and an isolated mock Supabase', { timeout: 300000 }, async (t) => {
-  let item = null, officer = true, challenge, manifest, uploads = [], revisions = [], exchangeVerified = false
+  let item = null, officer = true, challenge, manifest, uploads = [], revisions = [], exchangeVerified = false, duplicatePublish = false
   const mock = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://mock')
     const chunks = []; for await (const c of req) chunks.push(c)
@@ -41,6 +41,7 @@ test('officer workflow through real admin handlers and an isolated mock Supabase
     if (url.pathname.startsWith('/storage/v1/object/archive-assets/')) { uploads.push({ path: decodeURIComponent(url.pathname.slice('/storage/v1/object/archive-assets/'.length)), type: req.headers['content-type'], raw }); return reply({}) }
     if (url.pathname.startsWith('/storage/v1/object/sign/archive-assets/')) return reply({ signedURL: '/object/sign/archive-assets/private?token=mock' })
     const action = url.pathname.split('/').pop(), args = json()
+    if (action === 'archives_publish' && duplicatePublish) return reply({ code: '23505', message: 'duplicate key value violates unique constraint \"archive_items_published_slug\"' }, 409)
     if (!url.pathname.startsWith('/rest/v1/rpc/archives_')) return reply({}, 404)
     if (action !== 'archives_save' || args.input_id) {
       if (!item || args.input_id !== item.id) return reply({ message: 'Not found' }, 404)
@@ -94,9 +95,26 @@ test('officer workflow through real admin handlers and an isolated mock Supabase
   const canonical = `/api/archive/asset?path=${encodeURIComponent(uploaded.path)}`
   const second = '12345678-1234-1234-1234-123456789abc/second.pdf'
   const secondUrl = `/api/archive/asset?path=${encodeURIComponent(second)}`
-  const content = { title: 'Original', slug: 'original', date: '', quarter: '', tags: [], summary: '', coverImage: canonical, videoUrl: '', slidesUrl: '', body: `![cover](${canonical})\n\n[document](${secondUrl})\n\n\`${canonical}\`\n\n[bad](${canonical}&extra=1)`, description: '', type: '', url: '' }
+  const invalid = { title: '', slug: 'bad/slug', date: '2025-02-29' }
+  const invalidResult = await post('save', { kind: 'event', content: invalid })
+  assert.equal(invalidResult.status, 400)
+  const invalidFile = await post('save', { kind: 'file', content: { title: 'File', slug: 'file', url: '' } })
+  assert.equal(invalidFile.status, 400)
+  const content = { title: 'Original', slug: 'original', date: '2025-06-01', quarter: '', tags: [], summary: '', coverImage: canonical, videoUrl: '', slidesUrl: '', body: `![cover](${canonical})\n\n[document](${secondUrl})\n\n\`${canonical}\`\n\n[bad](${canonical}&extra=1)`, description: '', type: '', url: '' }
   let current = await result(await post('save', { kind: 'event', content }))
   assert.equal(current.version, 1); assert.equal(current.published, null)
+  item.draft = { ...content, date: '2025-02-29' }
+  await result(await post('publish', { id: current.id, version: 0 }), 409)
+  const invalidPublish = await result(await post('publish', { id: current.id, version: current.version }), 400)
+  assert.ok(invalidPublish.fields.date)
+  item.kind = 'file'; item.draft = { ...content, url: '' }
+  const invalidFilePublish = await result(await post('publish', { id: current.id, version: current.version }), 400)
+  assert.ok(invalidFilePublish.fields.url)
+  item.kind = 'event'; item.draft = copy(content)
+  duplicatePublish = true
+  const duplicate = await result(await post('publish', { id: current.id, version: current.version }), 400)
+  assert.match(duplicate.fields.slug, /already published/)
+  duplicatePublish = false
   assert.equal((await get(canonical, '')).status, 404)
   current = await result(await post('publish', { id: current.id, version: current.version }))
   assert.deepEqual(manifest, [uploaded.path, second]); assert.equal(current.status, 'published'); assert.deepEqual(current.published, content)
