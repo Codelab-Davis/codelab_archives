@@ -1,3 +1,4 @@
+/* global globalThis */
 import assert from 'node:assert/strict'
 import { writeFile, unlink } from 'node:fs/promises'
 import test from 'node:test'
