@@ -147,6 +147,31 @@ async function openStudio(t, { saveError, publishError, initialItem = fixture } 
   }
 }
 
+test('slug help opens on focus and tap and dismisses with Escape or an outside tap', async (t) => {
+  const { container } = await openStudio(t)
+  const button = container.querySelector('[aria-label="About URL slug"]')
+  assert.equal(
+    container.querySelector('label[for="archive-required-slug"]').textContent,
+    'URL slug *'
+  )
+  assert.equal(container.querySelector('[role="tooltip"]'), null)
+  await act(async () => button.focus())
+  assert.match(
+    container.querySelector('[role="tooltip"]').textContent,
+    /last part of the event’s link/
+  )
+  await act(async () =>
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  )
+  assert.equal(container.querySelector('[role="tooltip"]'), null)
+  await act(async () => button.click())
+  assert.ok(container.querySelector('[role="tooltip"]'))
+  await act(async () =>
+    document.body.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }))
+  )
+  assert.equal(container.querySelector('[role="tooltip"]'), null)
+})
+
 test('confirming Publish saves current edits and publishes the returned version', async (t) => {
   const form = await openStudio(t)
   await form.changeDate()

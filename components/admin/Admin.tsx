@@ -106,6 +106,57 @@ function DateInput({
     />
   )
 }
+function SlugHelp({ kind }: { kind: 'event' | 'file' }) {
+  const [open, setOpen] = useState(false)
+  const container = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const dismiss = (event: PointerEvent) => {
+      if (!container.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+  return (
+    <span
+      ref={container}
+      className="relative ml-1 inline-block"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-label="About URL slug"
+        aria-expanded={open}
+        aria-describedby={open ? 'archive-slug-help' : undefined}
+        className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#765541] text-xs font-bold text-[#573b2b] focus:outline-2 focus:outline-[#79533b]"
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(true)}
+      >
+        i
+      </button>
+      {open && (
+        <span
+          id="archive-slug-help"
+          role="tooltip"
+          className="absolute left-0 top-full z-10 w-[min(16rem,calc(100vw-7rem))] rounded border border-[#c8b9a5] bg-white p-3 text-sm font-normal text-[#38291f] shadow-lg"
+        >
+          {kind === 'event'
+            ? 'This is the last part of the event’s link, like /blog/fall-kickoff. It’s filled in from the title for new events, and you can edit it.'
+            : 'This identifies the file in the archive. It’s filled in from the title for new files, and you can edit it.'}
+        </span>
+      )}
+    </span>
+  )
+}
 async function api(path: string, data?: unknown) {
   const response = await fetch(
     '/api/admin/' + path,
@@ -378,11 +429,15 @@ export default function Admin() {
     }
   }
   const field = (key: keyof Content, label: string, multiline = false) => (
-    <label className="block text-sm font-bold">
-      {label}
-      {['title', 'slug'].includes(key) || (kind === 'event' && key === 'date') ? ' *' : ''}
+    <div className="block text-sm font-bold">
+      <label htmlFor={`archive-required-${key}`}>
+        {label}
+        {['title', 'slug'].includes(key) || (kind === 'event' && key === 'date') ? ' *' : ''}
+      </label>
+      {key === 'slug' && <SlugHelp kind={kind} />}
       {multiline ? (
         <textarea
+          id={`archive-required-${key}`}
           className={inputClass + ' mt-1 min-h-24'}
           value={content[key] as string}
           onChange={(e) => setContent({ ...content, [key]: e.target.value })}
@@ -427,7 +482,7 @@ export default function Admin() {
           {requiredErrors[key as keyof RequiredErrors]}
         </span>
       )}
-    </label>
+    </div>
   )
   // Preview only: canonical public URLs must not expose unpublished objects.
   const previewContent = Object.fromEntries(
@@ -621,7 +676,7 @@ export default function Admin() {
                   <p className="text-sm">* Required fields</p>
                   <div ref={lockEditor} className="grid gap-4 md:grid-cols-2">
                     {field('title', 'Title')}
-                    {field('slug', 'Slug')}
+                    {field('slug', 'URL slug')}
                     {kind === 'event' && field('date', 'Date (YYYY-MM-DD)')}
                     {kind === 'event' && field('quarter', 'Quarter')}
                     <TagInput
